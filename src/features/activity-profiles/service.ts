@@ -280,20 +280,22 @@ export async function calculateAndStoreActivityProfiles(
         const scoreResource = Math.max(0, 1 - normalizedResourceEntropy);
 
         // Weights derived from Wellmann et al. (2020) Table 1 citation frequencies,
-        // normalised over the XES-derivable subset of criteria (n=55 total citations):
-        //   Frequency          18/55 = 0.327  (Frequency)
-        //   Case coverage      10/55 = 0.182  (½ of Standardization, count 20)
-        //   Routing complexity 10/55 = 0.182  (½ of Standardization, count 20)
-        //   Predictability     10/55 = 0.182  (Maturity 7 + Stability 3)
-        //   Resource entropy    5/55 = 0.091  (Handover of work)
-        //   Duration            2/55 = 0.036  (Execution time)
+        // normalised over the XES-derivable subset of criteria (n=53 total citations;
+        // excludes Number of systems 17, Structuredness of data 9, Proneness to human error 7,
+        // Failure rate 5, and Value 3):
+        //   Frequency          18/53 ≈ 0.340  (Frequency)
+        //   Case coverage      10/53 ≈ 0.189  (½ of Standardization, count 20)
+        //   Routing complexity 10/53 ≈ 0.189  (½ of Standardization, count 20)
+        //   Predictability     12/53 ≈ 0.226  (Maturity 8 + Stability 4)
+        //   Resource entropy    2/53 ≈ 0.038  (Handover of work)
+        //   Duration            1/53 ≈ 0.019  (Execution time)
         const score =
-          (scoreFrequency * 0.327 +
-            scoreCoverage * 0.182 +
-            scoreComplexity * 0.182 +
-            scorePredictability * 0.182 +
-            scoreResource * 0.091 +
-            scoreDuration * 0.036) *
+          (scoreFrequency * (18 / 53) +
+            scoreCoverage * (10 / 53) +
+            scoreComplexity * (10 / 53) +
+            scorePredictability * (12 / 53) +
+            scoreResource * (2 / 53) +
+            scoreDuration * (1 / 53)) *
           100;
 
         const finalScore = Math.round(score * 10) / 10;

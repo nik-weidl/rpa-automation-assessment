@@ -93,18 +93,18 @@ ProcessLog ──< Trace ──< Event
 ## Rule-Based Scoring
 
 Scores are computed as a weighted linear combination of six normalised sub-scores.  
-Weights are derived from the citation frequency counts in **Table 1 of Wellmann et al. (2020)**, normalised over the XES-derivable subset of criteria (n = 55 total citations):
+Weights are derived from the citation frequency counts in **Table 1 of Wellmann et al. (2020)**, normalised over the XES-derivable subset of criteria (n = 53 total citations):
 
 | Criterion | Weight | Wellmann source |
 |---|---|---|
-| Frequency | **0.327** | Frequency (18 citations) |
-| Case coverage | **0.182** | ½ × Standardization (20) |
-| Routing complexity | **0.182** | ½ × Standardization (20) |
-| Timing predictability | **0.182** | Maturity (7) + Stability (3) |
-| Resource entropy | **0.091** | Handover of work (5) |
-| Duration | **0.036** | Execution time (2) |
+| Frequency | **0.340** (`18/53`) | Frequency (18 citations) |
+| Case coverage | **0.189** (`10/53`) | ½ × Standardization (20) |
+| Routing complexity | **0.189** (`10/53`) | ½ × Standardization (20) |
+| Timing predictability | **0.226** (`12/53`) | Maturity (8) + Stability (4) |
+| Resource entropy | **0.038** (`2/53`) | Handover of work (2) |
+| Duration | **0.019** (`1/53`) | Execution time (1) |
 
-Criteria not derivable from XES (number of systems, structuredness of data, proneness to human error, failure rate) are excluded from the normalisation.
+Criteria not directly computable in the rule profile (number of systems 17, structuredness of data 9, proneness to human error 7, failure rate 5, value 3) are excluded from the normalisation.
 
 Final labels: `HIGH` ≥ 70 · `MEDIUM` ≥ 40 · `LOW` < 40
 
