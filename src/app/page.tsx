@@ -314,7 +314,7 @@ export default function Home() {
                     Ingest Process Log File
                   </span>
                 </div>
-                <span className="text-xs grey-text text-darken-1 font-light">Max file size: 500MB</span>
+                <span className="text-xs grey-text text-darken-1 font-light">Max file size: 1GB</span>
               </div>
 
               <div

@@ -1,4 +1,5 @@
 import { IncomingForm } from "formidable";
+import { XES_FILE_VALIDATION } from "./validation";
 
 export async function parseForm(req: unknown) {
   return new Promise<{ fields: Record<string, string[]>; files: Record<string, unknown[]> }>((resolve, reject) => {
@@ -6,6 +7,7 @@ export async function parseForm(req: unknown) {
       multiples: true,
       uploadDir: "/tmp",
       keepExtensions: true,
+      maxFileSize: XES_FILE_VALIDATION.MAX_SIZE,
     });
 
     form.parse(req as never, (err, fields, files) => {

@@ -1,4 +1,7 @@
 import fs from "fs/promises";
+import { createWriteStream } from "fs";
+import { Readable } from "stream";
+import { pipeline } from "stream/promises";
 import path from "path";
 import { prisma } from "@/lib/prisma";
 import { UploadFileSchema } from "./validation";
@@ -50,8 +53,12 @@ export async function uploadXESFile(
   const fileName = `${timestamp}_${sanitizedName}.xes`;
   const filePath = path.join(UPLOADS_DIR, fileName);
 
-  const fileBuffer = await file.arrayBuffer();
-  await fs.writeFile(filePath, Buffer.from(fileBuffer));
+  if (typeof file.stream === "function") {
+    await pipeline(Readable.fromWeb(file.stream() as any), createWriteStream(filePath));
+  } else {
+    const fileBuffer = await file.arrayBuffer();
+    await fs.writeFile(filePath, Buffer.from(fileBuffer));
+  }
 
   onProgress?.("PENDING_DB", 25, "Creating pending process log entry in database...");
 
