@@ -2,6 +2,16 @@ import { prisma } from "@/lib/prisma";
 import { callOpenRouter } from "./openrouter";
 import { AssessmentType, AutomationLabel } from "@/types/models";
 import { calculateLlmCost } from "./utils";
+import {
+  PROMPT_VERSION,
+  RISK_TAG_IDS,
+  MISSING_INFO_TAG_IDS,
+  RPA_ARCHETYPE_IDS,
+  IMPLEMENTATION_EFFORTS,
+  clampScale1To5,
+  filterValidRiskTags,
+  filterValidMissingInfoTags,
+} from "@/types/taxonomy";
 
 // format milliseconds to a human-readable duration string
 function formatDuration(ms: number): string {
@@ -160,11 +170,38 @@ export const SINGLE_SHOT_JSON_SCHEMA = {
     properties: {
       score: { type: "number" },
       label: { type: "string", enum: ["HIGH", "MEDIUM", "LOW"] },
+      dimensionScores: {
+        type: "object",
+        properties: {
+          standardization: { type: "integer" },
+          routing: { type: "integer" },
+          predictability: { type: "integer" },
+          cognitive: { type: "integer" },
+          technicalHandoffs: { type: "integer" },
+        },
+        required: ["standardization", "routing", "predictability", "cognitive", "technicalHandoffs"],
+        additionalProperties: false,
+      },
+      rpaArchetype: { type: "string", enum: [...RPA_ARCHETYPE_IDS] },
+      implementationEffort: { type: "string", enum: [...IMPLEMENTATION_EFFORTS] },
       reasoning: { type: "string" },
       risks: { type: "array", items: { type: "string" } },
+      riskTags: { type: "array", items: { type: "string", enum: [...RISK_TAG_IDS] } },
       missingInfo: { type: "array", items: { type: "string" } },
+      missingInfoTags: { type: "array", items: { type: "string", enum: [...MISSING_INFO_TAG_IDS] } },
     },
-    required: ["score", "label", "reasoning", "risks", "missingInfo"],
+    required: [
+      "score",
+      "label",
+      "dimensionScores",
+      "rpaArchetype",
+      "implementationEffort",
+      "reasoning",
+      "risks",
+      "riskTags",
+      "missingInfo",
+      "missingInfoTags",
+    ],
     additionalProperties: false,
   },
 };
@@ -219,21 +256,34 @@ Assess feasibility using standard process mining evaluation criteria:
 5. Technical Handoffs: Evaluate system interaction complexity implied by the task label.
 
 Score Guidelines:
-- High Feasibility (67-100%): Standardized, predictable, highly repetitive rule-based tasks.
-- Medium Feasibility (34-66%): Semi-structured administrative tasks with moderate routing or timing variation.
-- Low Feasibility (0-33%): Unstructured, highly variable tasks requiring human discretion or complex decision-making.
+- High Feasibility (70-100%): Standardized, predictable, highly repetitive rule-based tasks.
+- Medium Feasibility (40-69%): Semi-structured administrative tasks with moderate routing or timing variation.
+- Low Feasibility (0-39%): Unstructured, highly variable tasks requiring human discretion or complex decision-making.
+
+Dimension Scale (1 to 5, higher = more suitable for RPA):
+- standardization: 1 (<10% coverage/rare) to 5 (>85% coverage, high volume)
+- routing: 1 (entropy > 1.5) to 5 (entropy < 0.2)
+- predictability: 1 (CV > 1.5) to 5 (CV < 0.25)
+- cognitive: 1 (pure human discretion) to 5 (purely deterministic rule/data transfer)
+- technicalHandoffs: 1 (unstructured/complex multi-system) to 5 (single system or clean API)
+
+Allowed riskTags: ${RISK_TAG_IDS.join(", ")}
+Allowed missingInfoTags: ${MISSING_INFO_TAG_IDS.join(", ")}
+Allowed rpaArchetype: ${RPA_ARCHETYPE_IDS.join(", ")}
+Allowed implementationEffort: ${IMPLEMENTATION_EFFORTS.join(", ")}
 
 You must output a strict JSON object with this format, containing no other text:
 {
-  "score": 85, // number from 0 to 100
-  "label": "HIGH", // "HIGH", "MEDIUM", or "LOW"
+  "score": 85,
+  "label": "HIGH",
+  "dimensionScores": { "standardization": 5, "routing": 4, "predictability": 4, "cognitive": 5, "technicalHandoffs": 4 },
+  "rpaArchetype": "API_INTEGRATION",
+  "implementationEffort": "LOW",
   "reasoning": "A concise paragraph explaining the assessment based on metrics and semantic analysis.",
-  "risks": [
-    "A list of key risks (e.g. system changes, complex decision rules, sensitive data, security compliance)."
-  ],
-  "missingInfo": [
-    "A list of additional details required from the business to finalize feasibility (e.g., standard operating procedures, exception rates)."
-  ]
+  "risks": ["A list of key risks."],
+  "riskTags": ["MULTI_SYSTEM"],
+  "missingInfo": ["A list of additional details required from the business to finalize feasibility."],
+  "missingInfoTags": ["SYSTEM_INTEGRATION", "DATA_FORMAT"]
 }`;
 
   const userPrompt = `Please evaluate this process activity:
@@ -270,6 +320,26 @@ ${ruleBasedScore !== null ? `- Statistical Rule-Based Baseline Score: ${ruleBase
   const missingInfo = Array.isArray(parsedResponse.missingInfo)
     ? parsedResponse.missingInfo.map((m: any) => String(m))
     : [];
+  const riskTags = filterValidRiskTags(parsedResponse.riskTags);
+  const missingInfoTags = filterValidMissingInfoTags(parsedResponse.missingInfoTags);
+  const rawDims = parsedResponse.dimensionScores && typeof parsedResponse.dimensionScores === "object"
+    ? parsedResponse.dimensionScores
+    : null;
+  const dimensionScores = rawDims
+    ? {
+        standardization: clampScale1To5(rawDims.standardization) ?? 3,
+        routing: clampScale1To5(rawDims.routing) ?? 3,
+        predictability: clampScale1To5(rawDims.predictability) ?? 3,
+        cognitive: clampScale1To5(rawDims.cognitive) ?? 3,
+        technicalHandoffs: clampScale1To5(rawDims.technicalHandoffs) ?? 3,
+      }
+    : null;
+  const rpaArchetype = typeof parsedResponse.rpaArchetype === "string" && (RPA_ARCHETYPE_IDS as readonly string[]).includes(parsedResponse.rpaArchetype)
+    ? parsedResponse.rpaArchetype
+    : null;
+  const implementationEffort = typeof parsedResponse.implementationEffort === "string" && (IMPLEMENTATION_EFFORTS as readonly string[]).includes(parsedResponse.implementationEffort)
+    ? parsedResponse.implementationEffort
+    : null;
 
   // clean up old assessment for this specific activity, type, model, and rule context state
   const existingSingleShot = await prisma.assessment.findMany({
@@ -317,6 +387,12 @@ ${ruleBasedScore !== null ? `- Statistical Rule-Based Baseline Score: ${ruleBase
       reasoning,
       risks,
       missingInfo,
+      dimensionScores: dimensionScores as any,
+      riskTags,
+      missingInfoTags,
+      rpaArchetype,
+      implementationEffort,
+      promptVersion: PROMPT_VERSION,
       latencyMs: llmResult.latencyMs,
       costUsd: llmResult.costUsd ?? calculateLlmCost(model, llmResult.tokens.prompt, llmResult.tokens.completion),
       rawResponse: {

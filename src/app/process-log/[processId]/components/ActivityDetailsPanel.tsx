@@ -528,7 +528,7 @@ export default function ActivityDetailsPanel({
                     {(() => {
                       const computedHybrid = llmAssessment.hybridScore ?? (activityAssessment ? Math.round(0.70 * activityAssessment.score + 0.30 * llmAssessment.score) : null);
                       const hybridLabel = computedHybrid !== null
-                        ? (computedHybrid >= 70 ? "HIGH" : computedHybrid >= 35 ? "MEDIUM" : "LOW")
+                        ? (computedHybrid >= 70 ? "HIGH" : computedHybrid >= 40 ? "MEDIUM" : "LOW")
                         : null;
 
                       return computedHybrid !== null ? (

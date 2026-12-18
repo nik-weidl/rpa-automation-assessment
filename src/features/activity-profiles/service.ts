@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { XesLog } from "@/types/domain";
 import { AssessmentType, AutomationLabel } from "@/types/models";
+import { PROMPT_VERSION, mapSubScoreTo1To5 } from "@/types/taxonomy";
 
 type ActivityStats = {
   name: string;
@@ -349,6 +350,14 @@ export async function calculateAndStoreActivityProfiles(
           reasoning,
           risks: [],
           missingInfo: [],
+          dimensionScores: {
+            standardization: mapSubScoreTo1To5((scoreCoverage + scoreFrequency) / 2),
+            routing: mapSubScoreTo1To5(scoreComplexity),
+            predictability: mapSubScoreTo1To5(scorePredictability),
+          },
+          riskTags: [],
+          missingInfoTags: [],
+          promptVersion: PROMPT_VERSION,
         });
       }
 

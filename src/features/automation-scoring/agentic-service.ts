@@ -2,6 +2,15 @@ import { prisma } from "@/lib/prisma";
 import { callOpenRouter } from "./openrouter";
 import { AssessmentType, AutomationLabel } from "@/types/models";
 import { calculateLlmCost } from "./utils";
+import {
+  PROMPT_VERSION,
+  RISK_TAG_IDS,
+  MISSING_INFO_TAG_IDS,
+  RPA_ARCHETYPE_IDS,
+  clampScale1To5,
+  filterValidRiskTags,
+  filterValidMissingInfoTags,
+} from "@/types/taxonomy";
 
 export function formatDuration(ms: number): string {
   if (ms === 0) return "0ms";
@@ -157,7 +166,7 @@ export const AGENTIC_TURN4_JSON_SCHEMA = {
   schema: {
     type: "object",
     properties: {
-      rpaArchetype: { type: "string", enum: ["API_INTEGRATION", "UI_AUTOMATION", "IDP_OCR", "HUMAN_IN_THE_LOOP"] },
+      rpaArchetype: { type: "string", enum: [...RPA_ARCHETYPE_IDS] },
       rpaArchetypeLabel: { type: "string" },
       implementationEffort: { type: "string", enum: ["LOW", "MEDIUM", "HIGH"] },
       effortRationale: { type: "string" },
@@ -176,14 +185,40 @@ export const AGENTIC_TURN5_JSON_SCHEMA = {
     properties: {
       score: { type: "number" },
       label: { type: "string", enum: ["HIGH", "MEDIUM", "LOW"] },
-      rpaArchetype: { type: "string", enum: ["API_INTEGRATION", "UI_AUTOMATION", "IDP_OCR", "HUMAN_IN_THE_LOOP"] },
+      rpaArchetype: { type: "string", enum: [...RPA_ARCHETYPE_IDS] },
       rpaArchetypeLabel: { type: "string" },
       implementationEffort: { type: "string", enum: ["LOW", "MEDIUM", "HIGH"] },
+      dimensionScores: {
+        type: "object",
+        properties: {
+          standardization: { type: "integer" },
+          routing: { type: "integer" },
+          predictability: { type: "integer" },
+          cognitive: { type: "integer" },
+          technicalHandoffs: { type: "integer" },
+        },
+        required: ["standardization", "routing", "predictability", "cognitive", "technicalHandoffs"],
+        additionalProperties: false,
+      },
       reasoning: { type: "string" },
       risks: { type: "array", items: { type: "string" } },
+      riskTags: { type: "array", items: { type: "string", enum: [...RISK_TAG_IDS] } },
       missingInfo: { type: "array", items: { type: "string" } },
+      missingInfoTags: { type: "array", items: { type: "string", enum: [...MISSING_INFO_TAG_IDS] } },
     },
-    required: ["score", "label", "rpaArchetype", "rpaArchetypeLabel", "implementationEffort", "reasoning", "risks", "missingInfo"],
+    required: [
+      "score",
+      "label",
+      "rpaArchetype",
+      "rpaArchetypeLabel",
+      "implementationEffort",
+      "dimensionScores",
+      "reasoning",
+      "risks",
+      "riskTags",
+      "missingInfo",
+      "missingInfoTags",
+    ],
     additionalProperties: false,
   },
 };
@@ -196,9 +231,21 @@ export const AGENTIC_CRITIQUE_JSON_SCHEMA = {
     properties: {
       calibratedScore: { type: "number" },
       calibratedLabel: { type: "string", enum: ["HIGH", "MEDIUM", "LOW"] },
-      rpaArchetype: { type: "string", enum: ["API_INTEGRATION", "UI_AUTOMATION", "IDP_OCR", "HUMAN_IN_THE_LOOP"] },
+      rpaArchetype: { type: "string", enum: [...RPA_ARCHETYPE_IDS] },
       rpaArchetypeLabel: { type: "string" },
       implementationEffort: { type: "string", enum: ["LOW", "MEDIUM", "HIGH"] },
+      dimensionScores: {
+        type: "object",
+        properties: {
+          standardization: { type: "integer" },
+          routing: { type: "integer" },
+          predictability: { type: "integer" },
+          cognitive: { type: "integer" },
+          technicalHandoffs: { type: "integer" },
+        },
+        required: ["standardization", "routing", "predictability", "cognitive", "technicalHandoffs"],
+        additionalProperties: false,
+      },
       critiqueNotes: { type: "string" },
       calibrationRationale: { type: "string" },
       requiresReevaluation: { type: "boolean" },
@@ -215,7 +262,9 @@ export const AGENTIC_CRITIQUE_JSON_SCHEMA = {
         ],
       },
       risks: { type: "array", items: { type: "string" } },
+      riskTags: { type: "array", items: { type: "string", enum: [...RISK_TAG_IDS] } },
       missingInfo: { type: "array", items: { type: "string" } },
+      missingInfoTags: { type: "array", items: { type: "string", enum: [...MISSING_INFO_TAG_IDS] } },
     },
     required: [
       "calibratedScore",
@@ -223,12 +272,15 @@ export const AGENTIC_CRITIQUE_JSON_SCHEMA = {
       "rpaArchetype",
       "rpaArchetypeLabel",
       "implementationEffort",
+      "dimensionScores",
       "critiqueNotes",
       "calibrationRationale",
       "requiresReevaluation",
       "suggestedToolToReinspect",
       "risks",
+      "riskTags",
       "missingInfo",
+      "missingInfoTags",
     ],
     additionalProperties: false,
   },
@@ -362,6 +414,9 @@ export async function evaluateActivityWithLLMAgentic(
   let combinedReasoning = "";
   let finalRisks: string[] = [];
   let finalMissingInfo: string[] = [];
+  let finalRiskTags: string[] = [];
+  let finalMissingInfoTags: string[] = [];
+  let finalDimensionScores: Record<string, number> | null = null;
   let critiqueNotes = "";
   let currentLabel: AutomationLabel = "MEDIUM";
 
@@ -704,7 +759,11 @@ ${turn5BenchmarkContext}FEASIBILITY EVALUATION GUIDELINES (Reference Aids Only -
 2. Domain Safety & Archetypes:
    - If human oversight is required for domain safety (e.g. clinical data or financial approvals), assign "HUMAN_IN_THE_LOOP" archetype.
    - DO NOT artificially penalize technical feasibility scores simply because human oversight is required. Feasibility measures technical task structure and standardization; safety risk is addressed by assigning the "HUMAN_IN_THE_LOOP" archetype.
-3. "score" MUST be an INTEGER percentage between 0 and 100 (e.g., 68 for 68%).`;
+3. "score" MUST be an INTEGER percentage between 0 and 100 (e.g., 68 for 68%).
+4. Score each of the 5 dimensionScores on a 1-5 scale (higher = more suitable for RPA): standardization, routing, predictability, cognitive, technicalHandoffs.
+5. Select matching tags from:
+   - riskTags: ${RISK_TAG_IDS.join(", ")}
+   - missingInfoTags: ${MISSING_INFO_TAG_IDS.join(", ")}`;
 
     const turn5UserPrompt = `Activity: "${activity.name}"
 Collected Execution Evidence:
@@ -735,6 +794,17 @@ Synthesize final score, label, reasoning, risks, and missing info.`;
 
     const risks = Array.isArray(parsedTurn5.risks) ? parsedTurn5.risks.map((r: any) => String(r)) : [];
     const missingInfo = Array.isArray(parsedTurn5.missingInfo) ? parsedTurn5.missingInfo.map((m: any) => String(m)) : [];
+    const turn5RiskTags = filterValidRiskTags(parsedTurn5.riskTags);
+    const turn5MissingInfoTags = filterValidMissingInfoTags(parsedTurn5.missingInfoTags);
+    const turn5Dims = parsedTurn5.dimensionScores && typeof parsedTurn5.dimensionScores === "object"
+      ? {
+          standardization: clampScale1To5(parsedTurn5.dimensionScores.standardization) ?? 3,
+          routing: clampScale1To5(parsedTurn5.dimensionScores.routing) ?? 3,
+          predictability: clampScale1To5(parsedTurn5.dimensionScores.predictability) ?? 3,
+          cognitive: clampScale1To5(parsedTurn5.dimensionScores.cognitive) ?? 3,
+          technicalHandoffs: clampScale1To5(parsedTurn5.dimensionScores.technicalHandoffs) ?? 3,
+        }
+      : null;
 
     recordStep({
       title: "Final Synthesis & Refinement",
@@ -768,7 +838,8 @@ ${critiqueBenchmarkRule}
 5. RE-EVALUATION RE-ENTRY:
    - If you identify an un-inspected contradiction or un-verified tool gap (e.g., proposed high score without checking rework loops or trace variants), set "requiresReevaluation": true and "suggestedToolToReinspect" to the required tool.
    - Otherwise, set "requiresReevaluation": false and "suggestedToolToReinspect": "NONE".
-6. "calibratedScore" MUST be an INTEGER percentage between 0 and 100 (e.g. 68 for 68%, NOT 0.68).`;
+6. "calibratedScore" MUST be an INTEGER percentage between 0 and 100 (e.g. 68 for 68%, NOT 0.68).
+7. Verify and return dimensionScores (1-5 each), riskTags (${RISK_TAG_IDS.join(", ")}), and missingInfoTags (${MISSING_INFO_TAG_IDS.join(", ")}).`;
 
     const critiqueUserPrompt = `Activity: "${activity.name}"
 Proposed Assessment:
@@ -808,6 +879,17 @@ Audit this assessment. Return calibratedScore, calibratedLabel, rpaArchetype, rp
     critiqueNotes = typeof parsedCritique.critiqueNotes === "string" ? parsedCritique.critiqueNotes : "Score verified with high confidence.";
     finalRisks = Array.isArray(parsedCritique.risks) ? parsedCritique.risks.map((r: any) => String(r)) : risks;
     finalMissingInfo = Array.isArray(parsedCritique.missingInfo) ? parsedCritique.missingInfo.map((m: any) => String(m)) : missingInfo;
+    finalRiskTags = Array.isArray(parsedCritique.riskTags) ? filterValidRiskTags(parsedCritique.riskTags) : turn5RiskTags;
+    finalMissingInfoTags = Array.isArray(parsedCritique.missingInfoTags) ? filterValidMissingInfoTags(parsedCritique.missingInfoTags) : turn5MissingInfoTags;
+    finalDimensionScores = parsedCritique.dimensionScores && typeof parsedCritique.dimensionScores === "object"
+      ? {
+          standardization: clampScale1To5(parsedCritique.dimensionScores.standardization) ?? turn5Dims?.standardization ?? 3,
+          routing: clampScale1To5(parsedCritique.dimensionScores.routing) ?? turn5Dims?.routing ?? 3,
+          predictability: clampScale1To5(parsedCritique.dimensionScores.predictability) ?? turn5Dims?.predictability ?? 3,
+          cognitive: clampScale1To5(parsedCritique.dimensionScores.cognitive) ?? turn5Dims?.cognitive ?? 3,
+          technicalHandoffs: clampScale1To5(parsedCritique.dimensionScores.technicalHandoffs) ?? turn5Dims?.technicalHandoffs ?? 3,
+        }
+      : turn5Dims;
 
     combinedReasoning = calibratedScore !== finalScore
       ? `${finalReasoning}\n\n[Adversarial Verification Audit]: Score calibrated from ${finalScore}% to ${calibratedScore}% (${calibratedLabel}). ${critiqueNotes}`
@@ -914,6 +996,12 @@ Audit this assessment. Return calibratedScore, calibratedLabel, rpaArchetype, rp
       reasoning: combinedReasoning,
       risks: finalRisks,
       missingInfo: finalMissingInfo,
+      dimensionScores: finalDimensionScores as any,
+      riskTags: finalRiskTags,
+      missingInfoTags: finalMissingInfoTags,
+      rpaArchetype,
+      implementationEffort,
+      promptVersion: PROMPT_VERSION,
       latencyMs: totalLatencyMs,
       costUsd: totalCostUsd,
       rawResponse: rawResponse as any,
