@@ -1,5 +1,5 @@
 import { Activity, Assessment } from "@/types/models";
-import { SUPPORTED_MODELS } from "@/features/automation-scoring/openrouter";
+import { getModelDisplayName } from "@/features/automation-scoring/openrouter";
 import { AlertTriangle, HelpCircle } from "lucide-react";
 
 interface ComparativeWorkbenchModalProps {
@@ -57,18 +57,17 @@ export default function ComparativeWorkbenchModal({
           ) : (
             <div className={`grid grid-cols-1 md:grid-cols-${Math.min(activityLlmAssessments.length, 3)} gap-6`}>
               {activityLlmAssessments.map((asm) => {
-                const modelInfo = SUPPORTED_MODELS.find(m => m.id === asm.model);
-                const displayName = modelInfo?.name || asm.model?.split("/").pop() || "Unknown Model";
+                const displayName = getModelDisplayName(asm.model);
                 
                 const scoreColor = asm.score >= 70 
                   ? "border-b border-teal-200 bg-teal-50/15 text-teal-900"
-                  : asm.score >= 35
+                  : asm.score >= 40
                   ? "border-b border-orange-200 bg-orange-50/15 text-orange-900"
                   : "border-b border-pink-200 bg-pink-50/15 text-pink-900";
 
                 const badgeColor = asm.score >= 70
                   ? "bg-teal-500 text-white"
-                  : asm.score >= 35
+                  : asm.score >= 40
                   ? "bg-orange-500 text-white"
                   : "bg-pink-500 text-white";
 

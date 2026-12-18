@@ -360,7 +360,7 @@ export default function FeasibilityMatrix({
               const getScoreColor = (score: number | null) => {
                 if (score === null) return "text-slate-400 font-normal";
                 if (score >= 70) return "text-white bg-teal-500 font-bold";
-                if (score >= 35) return "text-white bg-orange-500 font-bold";
+                if (score >= 40) return "text-white bg-orange-500 font-bold";
                 return "text-white bg-pink-500 font-bold";
               };
 

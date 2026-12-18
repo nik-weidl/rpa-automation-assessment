@@ -1,5 +1,5 @@
 import { Activity, Assessment } from "@/types/models";
-import { SUPPORTED_MODELS } from "@/features/automation-scoring/openrouter";
+import { SUPPORTED_MODELS, getModelDisplayName } from "@/features/automation-scoring/openrouter";
 import { MetricTooltip } from "@/components/ui/MetricTooltip";
 import { Clock, Users, ArrowRightLeft, Bot, AlertTriangle, HelpCircle, Loader2, ShieldCheck } from "lucide-react";
 import { useEffect, useRef } from "react";
@@ -504,7 +504,7 @@ export default function ActivityDetailsPanel({
                       <div className="flex items-baseline gap-2">
                         <span className="text-2xl font-black text-slate-900">{llmAssessment.score}%</span>
                         <span className="text-[10px] text-slate-500 font-medium truncate max-w-[140px]" title={llmAssessment.model || undefined}>
-                          via {llmAssessment.model ? (SUPPORTED_MODELS.find(m => m.id === llmAssessment.model)?.name || llmAssessment.model.split("/").pop()) : "LLM"}
+                          via {llmAssessment.model ? getModelDisplayName(llmAssessment.model) : "LLM"}
                         </span>
                       </div>
                     </div>
@@ -762,8 +762,7 @@ export default function ActivityDetailsPanel({
                       {/* model selection tabs */}
                       <div className="flex flex-wrap gap-1.5">
                         {activityLlmAssessments.map((asm) => {
-                          const modelInfo = SUPPORTED_MODELS.find(m => m.id === asm.model);
-                          const displayName = modelInfo?.name || asm.model?.split("/").pop() || "Unknown Model";
+                          const displayName = getModelDisplayName(asm.model);
                           const isSelected = viewLlmAssessmentId === asm.id;
                           const isAgentic = asm.type === "LLM_AGENTIC";
                           return (
