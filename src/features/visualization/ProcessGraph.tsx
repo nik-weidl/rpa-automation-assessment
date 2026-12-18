@@ -300,6 +300,8 @@ interface ProcessGraphProps {
   onRegisterCancel?: (cancelFn: () => void) => void;
   onLayoutSuccess?: (limit: number) => void;
   focusedNodeId?: string | null;
+  blindMode?: boolean;
+  evaluatedActivityNames?: string[];
 }
 
 export default function ProcessGraph({
@@ -317,6 +319,8 @@ export default function ProcessGraph({
   onRegisterCancel,
   onLayoutSuccess,
   focusedNodeId,
+  blindMode = false,
+  evaluatedActivityNames,
 }: ProcessGraphProps) {
   const [nodes, setNodes] = useState<CanvasNode[]>([]);
   const [edges, setEdges] = useState<CanvasEdge[]>([]);
@@ -389,8 +393,12 @@ export default function ProcessGraph({
 
   // reset slider states if process log changes
   useEffect(() => {
-    setNodeLimit(20);
-    setSliderVal(20);
+    if (propNodeLimit === undefined) {
+      setLocalNodeLimit(20);
+      setSliderVal(20);
+    } else {
+      setSliderVal(propNodeLimit);
+    }
     setSelectedNodeId(null);
   }, [processLogId]);
 
@@ -790,13 +798,22 @@ export default function ProcessGraph({
       ctx.textBaseline = "middle";
       ctx.fillText("■", x + 72, y + 72);
     } else {
+      const isEvaluatedInBlind = blindMode && Boolean(evaluatedActivityNames?.includes(node.data.name));
       let bgColor = "#ffffff";
       let titleColor = "#1e293b";
       let footerColor = "#64748b";
       let badgeBg = "#f1f5f9";
       let badgeText = "#475569";
 
-      if (node.data.automationLabel === "HIGH") {
+      if (blindMode) {
+        if (isEvaluatedInBlind) {
+          bgColor = "#f0fdfa";
+          titleColor = "#115e59";
+          footerColor = "#0f766e";
+          badgeBg = "#ccfbf1";
+          badgeText = "#0f766e";
+        }
+      } else if (node.data.automationLabel === "HIGH") {
         bgColor = "#d1fae5";
         titleColor = "#064e3b";
         footerColor = "#065f46";
@@ -817,7 +834,7 @@ export default function ProcessGraph({
       }
 
       ctx.fillStyle = bgColor;
-      ctx.strokeStyle = isHovered ? "#2563eb" : "#000000";
+      ctx.strokeStyle = isHovered ? "#2563eb" : isEvaluatedInBlind ? "#0d9488" : "#000000";
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.roundRect(x, y, w, h, 12);
@@ -827,7 +844,23 @@ export default function ProcessGraph({
       const isMicroLOD = zoom < 0.20;
       const isLOD = zoom < 0.45;
 
-      if (!isLOD && node.data.automationScore !== undefined && node.data.automationScore !== null) {
+      if (blindMode) {
+        if (!isLOD && isEvaluatedInBlind) {
+          ctx.fillStyle = badgeBg;
+          ctx.strokeStyle = "#14b8a6";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.roundRect(x + w - 64, y + 8, 56, 18, 4);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = badgeText;
+          ctx.font = `bold 9px ${FONT_SANS}`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("✓ DONE", x + w - 36, y + 17);
+        }
+      } else if (!isLOD && node.data.automationScore !== undefined && node.data.automationScore !== null) {
         ctx.fillStyle = badgeBg;
         ctx.strokeStyle =
           node.data.automationLabel === "HIGH"
@@ -964,7 +997,7 @@ export default function ProcessGraph({
 
     animId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(animId);
-  }, [nodes, edges, zoom, offsetX, offsetY, dimensions, hoveredNodeId, selectedNodeId, showLabels]);
+  }, [nodes, edges, zoom, offsetX, offsetY, dimensions, hoveredNodeId, selectedNodeId, showLabels, blindMode, evaluatedActivityNames]);
 
   // pointer position detection helper
   const getNodeAtPosition = (clientX: number, clientY: number) => {

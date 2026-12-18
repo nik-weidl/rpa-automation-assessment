@@ -449,16 +449,16 @@ export default function Home() {
                   <p className="text-xs font-light">Upload an XES file above to start analyzing process logs.</p>
                 </div>
               ) : (
-                <div className="responsive-table">
+                <div className="overflow-x-auto w-full">
                   <table className="highlight stripe border-collapse" style={{ width: "100%", fontSize: "13px" }}>
                     <thead>
                       <tr className="grey lighten-4 border-b border-slate-200 text-xs text-slate-600 uppercase font-bold tracking-wider">
-                        <th style={{ padding: "12px 16px" }}>Process Log Name</th>
-                        <th style={{ padding: "12px 16px" }}>Structure</th>
-                        <th style={{ padding: "12px 16px" }}>Evaluations</th>
-                        <th style={{ padding: "12px 16px" }}>Money Burned</th>
-                        <th style={{ padding: "12px 16px" }}>Status</th>
-                        <th style={{ padding: "12px 16px", textAlign: "right" }}>Actions</th>
+                        <th style={{ padding: "10px 10px" }}>Process Log Name</th>
+                        <th style={{ padding: "10px 10px" }}>Structure</th>
+                        <th style={{ padding: "10px 10px" }}>Evaluations</th>
+                        <th style={{ padding: "10px 10px" }}>Money Burned</th>
+                        <th style={{ padding: "10px 10px" }}>Status</th>
+                        <th style={{ padding: "10px 10px", textAlign: "right" }}>Actions</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -474,43 +474,43 @@ export default function Home() {
                         return (
                           <tr key={log.id} className="border-b border-slate-100 hover:bg-slate-50 transition-colors">
                             {/* 1. Name & File */}
-                            <td style={{ padding: "14px 16px", verticalAlign: "middle" }}>
-                              <div className="font-semibold text-slate-800 text-sm">{log.name}</div>
-                              <div className="text-xs text-slate-500 font-mono flex items-center gap-1.5 mt-0.5">
-                                <span>{log.fileName}</span>
+                            <td style={{ padding: "12px 10px", verticalAlign: "middle", maxWidth: "240px" }}>
+                              <div className="font-semibold text-slate-800 text-sm truncate" title={log.name}>{log.name}</div>
+                              <div className="text-xs text-slate-500 font-mono flex items-center gap-1 mt-0.5">
+                                <span className="truncate max-w-[160px]" title={log.fileName}>{log.fileName}</span>
                                 <span>•</span>
-                                <span>{(log.fileSize / 1024).toFixed(1)} KB</span>
+                                <span className="shrink-0">{(log.fileSize / 1024).toFixed(1)} KB</span>
                               </div>
                             </td>
 
                             {/* 2. Structure Metrics */}
-                            <td style={{ padding: "14px 16px", verticalAlign: "middle" }}>
-                              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                                <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200">
-                                  {logNodeCount} Activities
+                            <td style={{ padding: "12px 10px", verticalAlign: "middle" }}>
+                              <div className="flex items-center gap-1 text-xs font-semibold text-slate-700 whitespace-nowrap">
+                                <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200">
+                                  {logNodeCount} Act.
                                 </span>
-                                <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200">
+                                <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200">
                                   {logTraceCount} Traces
                                 </span>
                               </div>
                             </td>
 
                             {/* 3. Evaluations Count */}
-                            <td style={{ padding: "14px 16px", verticalAlign: "middle" }}>
-                              <span className="px-2.5 py-1 rounded bg-purple-50 text-purple-800 border border-purple-200 font-bold text-xs">
+                            <td style={{ padding: "12px 10px", verticalAlign: "middle", whiteSpace: "nowrap" }}>
+                              <span className="px-2 py-1 rounded bg-purple-50 text-purple-800 border border-purple-200 font-bold text-xs">
                                 {logEvaluationsCount} Run(s)
                               </span>
                             </td>
 
                             {/* 4. Money Burned */}
-                            <td style={{ padding: "14px 16px", verticalAlign: "middle" }}>
-                              <span className="px-2.5 py-1 rounded bg-red-50 text-red-700 border border-red-200 font-bold text-xs">
+                            <td style={{ padding: "12px 10px", verticalAlign: "middle", whiteSpace: "nowrap" }}>
+                              <span className="px-2 py-1 rounded bg-red-50 text-red-700 border border-red-200 font-bold text-xs">
                                 {formatUsd(logCost)}
                               </span>
                             </td>
 
                             {/* 5. Status Badge */}
-                            <td style={{ padding: "14px 16px", verticalAlign: "middle" }}>
+                            <td style={{ padding: "12px 10px", verticalAlign: "middle", whiteSpace: "nowrap" }}>
                               <span
                                 className="badge white-text font-semibold text-xs uppercase"
                                 style={{
@@ -527,13 +527,25 @@ export default function Home() {
                             </td>
 
                             {/* 6. Action Toolbar */}
-                            <td style={{ padding: "14px 16px", verticalAlign: "middle", textAlign: "right" }}>
-                              <div className="flex items-center justify-end gap-2">
+                            <td style={{ padding: "12px 10px", verticalAlign: "middle", textAlign: "right", whiteSpace: "nowrap" }}>
+                              <div className="flex items-center justify-end gap-1.5">
+                                <Link href={`/process-log/${log.id}/evaluate`} className={log.status !== "READY" ? "pointer-events-none" : ""}>
+                                  <button
+                                    disabled={log.status !== "READY"}
+                                    className="btn waves-effect waves-light indigo darken-1 text-xs font-semibold uppercase tracking-wider flex items-center gap-1 cursor-pointer disabled:bg-slate-200 disabled:text-slate-400 disabled:pointer-events-none disabled:shadow-none"
+                                    style={{ height: "30px", lineHeight: "30px", fontSize: "11px", display: "inline-flex", alignItems: "center", padding: "0 10px" }}
+                                    title="Open Blind Human Evaluation (without seeing scores)"
+                                  >
+                                    <i className="material-icons left text-sm" style={{ margin: "0 2px 0 0", fontSize: "15px" }}>fact_check</i>
+                                    <span>Evaluate</span>
+                                  </button>
+                                </Link>
+
                                 <Link href={`/process-log/${log.id}`} className={log.status !== "READY" ? "pointer-events-none" : ""}>
                                   <button
                                     disabled={log.status !== "READY"}
                                     className="btn waves-effect waves-light teal darken-1 text-xs font-semibold uppercase tracking-wider flex items-center gap-1 cursor-pointer disabled:bg-slate-200 disabled:text-slate-400 disabled:pointer-events-none disabled:shadow-none"
-                                    style={{ height: "30px", lineHeight: "30px", fontSize: "11px", display: "inline-flex", alignItems: "center", padding: "0 12px" }}
+                                    style={{ height: "30px", lineHeight: "30px", fontSize: "11px", display: "inline-flex", alignItems: "center", padding: "0 10px" }}
                                   >
                                     <i className="material-icons left text-sm" style={{ margin: "0 2px 0 0", fontSize: "15px" }}>play_arrow</i>
                                     <span>Explorer</span>
