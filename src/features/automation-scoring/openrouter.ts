@@ -1,11 +1,29 @@
-// supported models list for frontend UI selection
+// supported models list for frontend UI selection (pinned IDs for reproducible evaluation)
 export const SUPPORTED_MODELS = [
-  { id: "~google/gemini-pro-latest", name: "Gemini Pro (Latest)" },
-  { id: "~google/gemini-flash-latest", name: "Gemini Flash (Latest)" },
-  { id: "~anthropic/claude-sonnet-latest", name: "Claude Sonnet (Latest)" },
-  { id: "~openai/gpt-latest", name: "GPT (Latest)" },
-  { id: "~openai/gpt-mini-latest", name: "GPT Mini (Latest)" },
+  { id: "anthropic/claude-sonnet-5.5", name: "Claude Sonnet 5.5" },
+  { id: "openai/gpt-6.2-sol", name: "GPT-6.2 Sol" },
+  { id: "google/gemini-4-hydrogen", name: "Gemini 4 Hydrogen" },
+  { id: "mistralai/mistral-large-4-0", name: "Mistral Large 4.0" },
+  { id: "anthropic/claude-haiku-5.5", name: "Claude Haiku 5.5" },
 ];
+
+const LEGACY_MODEL_NAMES: Record<string, string> = {
+  "~google/gemini-pro-latest": "Gemini Pro (Latest)",
+  "~google/gemini-flash-latest": "Gemini Flash (Latest)",
+  "~anthropic/claude-sonnet-latest": "Claude Sonnet (Latest)",
+  "~openai/gpt-latest": "GPT (Latest)",
+  "~openai/gpt-mini-latest": "GPT Mini (Latest)",
+  "openai/gpt-4o": "GPT-4o",
+  "openai/gpt-4o-mini": "GPT-4o Mini",
+};
+
+export function getModelDisplayName(modelId: string | null | undefined): string {
+  if (!modelId) return "Unknown Model";
+  const found = SUPPORTED_MODELS.find((m) => m.id === modelId);
+  if (found) return found.name;
+  if (LEGACY_MODEL_NAMES[modelId]) return LEGACY_MODEL_NAMES[modelId];
+  return modelId.split("/").pop() || modelId;
+}
 
 export interface OpenRouterResponse {
   content: string;
@@ -108,7 +126,8 @@ export async function callOpenRouter(
   const totalTokens = data.usage?.total_tokens || 0;
   const generationId = data.id;
 
-  let costUsd: number | null = null;
+  let costUsd: number | null =
+    typeof data.usage?.cost === "number" ? data.usage.cost : null;
 
   // fetch actual generation cost if generation ID exists
   if (generationId) {
