@@ -11,6 +11,7 @@ import {
   clampScale1To5,
   filterValidRiskTags,
   filterValidMissingInfoTags,
+  getLabelFromScore,
 } from "@/types/taxonomy";
 
 // format milliseconds to a human-readable duration string
@@ -309,10 +310,9 @@ ${ruleBasedScore !== null ? `- Statistical Rule-Based Baseline Score: ${ruleBase
 
   const parsedResponse = cleanAndParseJson(llmResult.content);
 
-  // validate parsed content attributes
-  const score = typeof parsedResponse.score === "number" ? parsedResponse.score : 0;
-  const labelText = typeof parsedResponse.label === "string" ? parsedResponse.label.toUpperCase() : "MEDIUM";
-  const label = (labelText === "HIGH" || labelText === "LOW" ? labelText : "MEDIUM") as AutomationLabel;
+  // validate parsed content attributes and derive label strictly from score thresholds (>=70 HIGH, >=40 MEDIUM, <40 LOW)
+  const score = typeof parsedResponse.score === "number" ? Math.max(0, Math.min(100, parsedResponse.score)) : 0;
+  const label = getLabelFromScore(Math.round(score)) as AutomationLabel;
   const reasoning = typeof parsedResponse.reasoning === "string" ? parsedResponse.reasoning : "no reasoning provided";
   const risks = Array.isArray(parsedResponse.risks)
     ? parsedResponse.risks.map((r: any) => String(r))

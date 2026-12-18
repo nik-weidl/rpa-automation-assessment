@@ -10,6 +10,7 @@ import {
   clampScale1To5,
   filterValidRiskTags,
   filterValidMissingInfoTags,
+  getLabelFromScore,
 } from "@/types/taxonomy";
 
 export function formatDuration(ms: number): string {
@@ -469,9 +470,9 @@ ${benchmarkContextPrompt}CRITICAL AGENT INSTRUCTIONS FOR TOOL SELECTION:
 
 FLEXIBLE REFERENCE GUIDELINES (Reference Aid Only - Do NOT force into rigid buckets):
 - Evaluate on a continuous 0-100% feasibility spectrum based on organic process evidence. Use metrics as reference aids:
-  * High Feasibility (67-100%): Predictable straight-through flow, low routing entropy (<0.5), low duration CV (<0.5), minimal rework (<5%).
-  * Medium Feasibility (34-66%): Standard administrative tasks, moderate entropy (0.5-1.0), moderate duration CV (0.5-1.0), minor rework (5-15%).
-  * Low Feasibility (0-33%): Unstructured inputs, high routing entropy (>1.0), high duration CV (>1.0), severe rework (>15%).
+  * High Feasibility (70-100%): Predictable straight-through flow, low routing entropy (<0.5), low duration CV (<0.5), minimal rework (<5%).
+  * Medium Feasibility (40-69%): Standard administrative tasks, moderate entropy (0.5-1.0), moderate duration CV (0.5-1.0), minor rework (5-15%).
+  * Low Feasibility (0-39%): Unstructured inputs, high routing entropy (>1.0), high duration CV (>1.0), severe rework (>15%).
 
 CRITICAL SAFETY & DOMAIN HAZARD EVALUATION:
 - Evaluate domain risks: Health & Patient Safety, High Financial Capital Risk, Mission-Critical Operations.
@@ -753,9 +754,9 @@ Evaluate activity "${activity.name}".
 
 ${turn5BenchmarkContext}FEASIBILITY EVALUATION GUIDELINES (Reference Aids Only - Continuous 0-100% Scale):
 1. Evaluate feasibility organically on a continuous 0-100% scale based on specific process evidence. Use metrics as flexible aids, NOT rigid buckets:
-   - High Feasibility (67-100%): Predictable flow, low entropy (<0.5), low duration CV (<0.5).
-   - Medium Feasibility (34-66%): Moderate flow, standard form/data intake, minor exception loops.
-   - Low Feasibility (0-33%): Unstructured inputs, high routing entropy (>1.0), severe rework loops.
+   - High Feasibility (70-100%): Predictable flow, low entropy (<0.5), low duration CV (<0.5).
+   - Medium Feasibility (40-69%): Moderate flow, standard form/data intake, minor exception loops.
+   - Low Feasibility (0-39%): Unstructured inputs, high routing entropy (>1.0), severe rework loops.
 2. Domain Safety & Archetypes:
    - If human oversight is required for domain safety (e.g. clinical data or financial approvals), assign "HUMAN_IN_THE_LOOP" archetype.
    - DO NOT artificially penalize technical feasibility scores simply because human oversight is required. Feasibility measures technical task structure and standardization; safety risk is addressed by assigning the "HUMAN_IN_THE_LOOP" archetype.
@@ -784,9 +785,8 @@ Synthesize final score, label, reasoning, risks, and missing info.`;
     if (parsedScore > 0 && parsedScore <= 1.0) {
       parsedScore = Math.round(parsedScore * 100);
     }
-    const finalScore = parsedScore;
-    const finalLabelText = typeof parsedTurn5.label === "string" ? parsedTurn5.label.toUpperCase() : "MEDIUM";
-    const finalLabel = (finalLabelText === "HIGH" || finalLabelText === "LOW" ? finalLabelText : "MEDIUM") as AutomationLabel;
+    const finalScore = Math.max(0, Math.min(100, parsedScore));
+    const finalLabel = getLabelFromScore(Math.round(finalScore)) as AutomationLabel;
     finalReasoning = typeof parsedTurn5.reasoning === "string" ? parsedTurn5.reasoning : currentReasoning;
     if (typeof parsedTurn5.rpaArchetype === "string") rpaArchetype = parsedTurn5.rpaArchetype;
     if (typeof parsedTurn5.rpaArchetypeLabel === "string") rpaArchetypeLabel = parsedTurn5.rpaArchetypeLabel;
@@ -869,9 +869,8 @@ Audit this assessment. Return calibratedScore, calibratedLabel, rpaArchetype, rp
     if (parsedCalibratedScore > 0 && parsedCalibratedScore <= 1.0) {
       parsedCalibratedScore = Math.round(parsedCalibratedScore * 100);
     }
-    calibratedScore = parsedCalibratedScore;
-    const calibratedLabelText = typeof parsedCritique.calibratedLabel === "string" ? parsedCritique.calibratedLabel.toUpperCase() : finalLabel;
-    calibratedLabel = (calibratedLabelText === "HIGH" || calibratedLabelText === "LOW" ? calibratedLabelText : "MEDIUM") as AutomationLabel;
+    calibratedScore = Math.max(0, Math.min(100, parsedCalibratedScore));
+    calibratedLabel = getLabelFromScore(Math.round(calibratedScore)) as AutomationLabel;
     if (typeof parsedCritique.rpaArchetype === "string") rpaArchetype = parsedCritique.rpaArchetype;
     if (typeof parsedCritique.rpaArchetypeLabel === "string") rpaArchetypeLabel = parsedCritique.rpaArchetypeLabel;
     if (typeof parsedCritique.implementationEffort === "string") implementationEffort = parsedCritique.implementationEffort;
