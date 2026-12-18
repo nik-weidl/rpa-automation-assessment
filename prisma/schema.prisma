@@ -22,9 +22,10 @@ model ProcessLog {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  traces      Trace[]
-  activities  Activity[]
-  assessments Assessment[]
+  traces           Trace[]
+  activities       Activity[]
+  assessments      Assessment[]
+  humanEvaluations HumanEvaluation[]
 }
 
 enum LogStatus {
@@ -82,7 +83,8 @@ model Activity {
   successorEntropy   Float  @default(0)
   createdAt        DateTime @default(now())
 
-  assessments Assessment[]
+  assessments      Assessment[]
+  humanEvaluations HumanEvaluation[]
 
   @@unique([processLogId, name])
   @@index([processLogId])
@@ -101,16 +103,56 @@ model Assessment {
   score        Float
   hybridScore  Float?   // 70% Rule-Based + 30% Independent LLM score (only for independent runs)
   label        AutomationLabel
-  reasoning    String
-  risks        String[] @default([])
-  missingInfo  String[] @default([])
-  latencyMs    Int?
-  costUsd      Float?
-  rawResponse  Json?
-  createdAt    DateTime @default(now())
+  reasoning            String
+  risks                String[] @default([])
+  missingInfo          String[] @default([])
+  dimensionScores      Json?
+  riskTags             String[] @default([])
+  missingInfoTags      String[] @default([])
+  rpaArchetype         String?
+  implementationEffort String?
+  promptVersion        String?
+  latencyMs            Int?
+  costUsd              Float?
+  rawResponse          Json?
+  createdAt            DateTime @default(now())
 
   @@index([activityId])
   @@index([processLogId])
+}
+
+// ─── Human Evaluation (Ground Truth) ─────────────────────────────────────────
+
+model HumanEvaluation {
+  id                     String           @id @default(cuid())
+  processLogId           String
+  processLog             ProcessLog       @relation(fields: [processLogId], references: [id], onDelete: Cascade)
+  activityId             String
+  activity               Activity         @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  raterName              String
+  alreadyAutomated       Boolean          @default(false)
+  label                  AutomationLabel? // null = not assessable or already automated
+  score                  Int?             // optional 0-100
+  dimensionScores        Json?            // { standardization, routing, predictability, cognitive, technicalHandoffs }
+  rpaArchetype           String?
+  implementationEffort   String?
+  labelClarity           Int?             // 1-5
+  primaryDriver          String?          // main reason for the decision
+  activityInterpretation String?          // 1-sentence human interpretation
+  riskTags               String[]         @default([])
+  missingInfoTags        String[]         @default([])
+  otherTagsText          String?
+  confidence             Int              // 1-5
+  rationale              String
+  missingForJudgement    String?
+  isCalibration          Boolean          @default(false)
+  durationSec            Int?
+  createdAt              DateTime         @default(now())
+  updatedAt              DateTime         @updatedAt
+
+  @@unique([activityId, raterName])
+  @@index([processLogId])
+  @@index([raterName])
 }
 
 enum AssessmentType {
