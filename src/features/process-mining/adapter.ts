@@ -1,5 +1,4 @@
 import fs from "fs";
-import readline from "readline";
 import { XesEvent, XesLog, XesTrace } from "@/types/domain";
 
 declare global {
@@ -28,20 +27,58 @@ type Pm4jLog = {
 };
 
 const UPLOADS_DIR = process.env.UPLOADS_DIR || "/tmp/uploads";
+const EMPTY_ATTRS: Record<string, unknown> = Object.freeze({});
+const MAX_PM4JS_FALLBACK_BYTES = 100 * 1024 * 1024; // 100MB safety guard against V8 string limit
+
+function decodeXmlEntities(val: string): string {
+  if (!val.includes("&")) return val;
+  return val
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'");
+}
+
+function extractAttrValue(tag: string): string | null {
+  const idx = tag.indexOf('value="');
+  if (idx !== -1) {
+    const start = idx + 7;
+    const end = tag.indexOf('"', start);
+    if (end !== -1) {
+      return decodeXmlEntities(tag.slice(start, end));
+    }
+  }
+  const singleIdx = tag.indexOf("value='");
+  if (singleIdx !== -1) {
+    const start = singleIdx + 7;
+    const end = tag.indexOf("'", start);
+    if (end !== -1) {
+      return decodeXmlEntities(tag.slice(start, end));
+    }
+  }
+  return null;
+}
+
+function hasKey(tag: string, key: string): boolean {
+  return tag.includes(`key="${key}"`) || tag.includes(`key='${key}'`);
+}
 
 async function ensurePm4jsImporter() {
   if (globalThis.XesImporter) return;
 
   try {
     await import("pm4js/init.js");
-  } catch (e) {
+  } catch {
     try {
       const pm = await import("pm4js");
       const candidate = (pm as any).XesImporter || (pm as any).default?.XesImporter;
       if (candidate) {
         (globalThis as any).XesImporter = candidate;
       }
-    } catch (e2) {}
+    } catch {
+      // ignore
+    }
   }
 }
 
@@ -72,18 +109,24 @@ async function parseXesFileWithPm4js(fileName: string): Promise<XesLog> {
   };
 }
 
+/**
+ * Chunked streaming XES parser that scans individual `<...>` XML tags directly from
+ * 128 KB stream buffers. Handles both multi-line formatted XES files and single-line
+ * minified 700MB+ XES files (e.g., BPI Challenge 2019) without exceeding V8 string limits.
+ */
 export async function parseXesFile(fileName: string): Promise<XesLog> {
   const filePath = `${UPLOADS_DIR}/${fileName}`;
-  
+
   if (!fs.existsSync(filePath)) {
     throw new Error(`File not found: ${fileName}`);
   }
 
+  const fileSize = fs.statSync(filePath).size;
+
   try {
-    const fileStream = fs.createReadStream(filePath, { encoding: "utf-8" });
-    const rl = readline.createInterface({
-      input: fileStream,
-      crlfDelay: Infinity,
+    const fileStream = fs.createReadStream(filePath, {
+      encoding: "utf-8",
+      highWaterMark: 128 * 1024,
     });
 
     let logName = fileName;
@@ -92,87 +135,126 @@ export async function parseXesFile(fileName: string): Promise<XesLog> {
     let currentTrace: XesTrace | null = null;
     let currentEvent: XesEvent | null = null;
     let inLogHeader = true;
+    let inGlobal = false;
+    let carry = "";
 
-    for await (const line of rl) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
+    const processTag = (tag: string) => {
+      // Skip XML comments, declarations, and closing attribute tags like </string>
+      if (tag.length < 3 || tag[1] === "?" || tag[1] === "!") return;
 
-      // 1. Log Name
-      if (inLogHeader && trimmed.includes('key="concept:name"')) {
-        const match = trimmed.match(/value="([^"]+)"/);
-        if (match) {
-          logName = match[1];
-          inLogHeader = false;
+      // Track <global ...> ... </global> blocks so default attribute declarations are ignored
+      if (tag.startsWith("<global") && (tag[7] === " " || tag[7] === ">")) {
+        if (!tag.endsWith("/>")) {
+          inGlobal = true;
         }
+        return;
+      }
+      if (tag.startsWith("</global")) {
+        inGlobal = false;
+        return;
+      }
+      if (inGlobal) return;
+
+      // 1. Start / End Event (checked first because events are the most frequent tags)
+      if (currentTrace) {
+        if (currentEvent) {
+          if (tag.startsWith("</event")) {
+            if (currentEvent.activity) {
+              currentTrace.events.push(currentEvent);
+            }
+            currentEvent = null;
+            return;
+          }
+          if (hasKey(tag, "concept:name")) {
+            const val = extractAttrValue(tag);
+            if (val !== null) currentEvent.activity = val;
+          } else if (hasKey(tag, "org:resource")) {
+            const val = extractAttrValue(tag);
+            if (val !== null) currentEvent.resource = val;
+          } else if (hasKey(tag, "time:timestamp")) {
+            const val = extractAttrValue(tag);
+            if (val !== null) {
+              const d = new Date(val);
+              if (!Number.isNaN(d.getTime())) {
+                currentEvent.timestamp = d;
+              }
+            }
+          }
+          return;
+        }
+
+        if (tag.startsWith("<event") && (tag[6] === ">" || tag[6] === " " || tag[6] === "/")) {
+          if (!tag.endsWith("/>")) {
+            currentEvent = {
+              activity: "",
+              resource: undefined,
+              timestamp: new Date(0),
+              attributes: EMPTY_ATTRS,
+            };
+          }
+          return;
+        }
+
+        if (tag.startsWith("</trace")) {
+          traces.push(currentTrace);
+          currentTrace = null;
+          return;
+        }
+
+        // Trace-level case ID
+        if (currentTrace.caseId === "unknown" && (hasKey(tag, "concept:name") || hasKey(tag, "id"))) {
+          const val = extractAttrValue(tag);
+          if (val !== null) {
+            currentTrace.caseId = val;
+          }
+        }
+        return;
       }
 
       // 2. Start Trace
-      if (trimmed.startsWith("<trace")) {
+      if (tag.startsWith("<trace") && (tag[6] === ">" || tag[6] === " " || tag[6] === "/")) {
         inLogHeader = false;
-        currentTrace = {
-          caseId: "unknown",
-          events: [],
-        };
-        continue;
-      }
-
-      // 3. End Trace
-      if (trimmed.startsWith("</trace>")) {
-        if (currentTrace) {
-          traces.push(currentTrace);
-          currentTrace = null;
+        if (!tag.endsWith("/>")) {
+          currentTrace = {
+            caseId: "unknown",
+            events: [],
+          };
         }
-        continue;
+        return;
       }
 
-      // 4. Case ID
-      if (currentTrace && !currentEvent) {
-        if (trimmed.includes('key="concept:name"') || trimmed.includes('key="id"')) {
-          const match = trimmed.match(/value="([^"]+)"/);
-          if (match && currentTrace.caseId === "unknown") {
-            currentTrace.caseId = match[1];
-          }
+      // 3. Log-level name (outside <global> and before first <trace>)
+      if (inLogHeader && hasKey(tag, "concept:name")) {
+        const val = extractAttrValue(tag);
+        if (val !== null) {
+          logName = val;
+          inLogHeader = false;
         }
       }
+    };
 
-      // 5. Start Event
-      if (currentTrace && trimmed.startsWith("<event")) {
-        currentEvent = {
-          activity: "",
-          resource: undefined,
-          timestamp: new Date(),
-          attributes: {},
-        };
-        continue;
-      }
+    for await (const chunk of fileStream) {
+      const buf = carry ? carry + (chunk as string) : (chunk as string);
+      let cursor = 0;
+      const len = buf.length;
 
-      // 6. End Event
-      if (currentTrace && currentEvent && trimmed.startsWith("</event>")) {
-        if (currentEvent.activity) {
-          currentTrace.events.push(currentEvent);
+      while (cursor < len) {
+        const lt = buf.indexOf("<", cursor);
+        if (lt === -1) {
+          cursor = len;
+          break;
         }
-        currentEvent = null;
-        continue;
+        const gt = buf.indexOf(">", lt + 1);
+        if (gt === -1) {
+          // Incomplete tag at end of chunk: carry over to next chunk
+          cursor = lt;
+          break;
+        }
+        processTag(buf.slice(lt, gt + 1));
+        cursor = gt + 1;
       }
 
-      // 7. Event attributes
-      if (currentEvent) {
-        if (trimmed.includes('key="concept:name"')) {
-          const match = trimmed.match(/value="([^"]+)"/);
-          if (match) currentEvent.activity = match[1];
-        } else if (trimmed.includes('key="org:resource"')) {
-          const match = trimmed.match(/value="([^"]+)"/);
-          if (match) currentEvent.resource = match[1];
-        } else if (trimmed.includes('key="time:timestamp"')) {
-          const match = trimmed.match(/value="([^"]+)"/);
-          if (match) {
-            const d = new Date(match[1]);
-            if (!isNaN(d.getTime())) {
-              currentEvent.timestamp = d;
-            }
-          }
-        }
-      }
+      carry = cursor < len ? buf.slice(cursor) : "";
     }
 
     if (traces.length > 0) {
@@ -182,10 +264,21 @@ export async function parseXesFile(fileName: string): Promise<XesLog> {
       };
     }
   } catch (err) {
-    console.warn("Fast streaming parser encountered error, falling back to PM4JS:", err);
+    console.warn("Fast chunked streaming parser encountered error:", err);
+    if (fileSize > MAX_PM4JS_FALLBACK_BYTES) {
+      throw new Error(
+        `Failed to stream-parse large XES file (${Math.round(fileSize / (1024 * 1024))}MB): ${
+          (err as any)?.message || String(err)
+        }`
+      );
+    }
   }
 
-  // Fallback to PM4JS DOM parser
+  if (fileSize > MAX_PM4JS_FALLBACK_BYTES) {
+    throw new Error("No valid XES <trace> elements found in large uploaded file.");
+  }
+
+  // Fallback to PM4JS DOM parser for small non-standard files
   return parseXesFileWithPm4js(fileName);
 }
 

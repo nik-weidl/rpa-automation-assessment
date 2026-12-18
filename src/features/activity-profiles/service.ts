@@ -7,7 +7,8 @@ type ActivityStats = {
   name: string;
   frequency: number;
   durations: number[]; // non-null durations (in ms) for events at index > 0
-  resources: string[];
+  resourceFreq: Map<string, number>;
+  totalResourceEvents: number;
   cases: Set<string>;
   predecessors: Map<string, number>;
   successors: Map<string, number>;
@@ -22,16 +23,21 @@ export async function calculateAndStoreActivityProfiles(
   processLogId: string,
   parsedLog: XesLog
 ): Promise<void> {
-  // sort events chronologically per trace to ensure correct duration/transition mapping.
-  const sortedTraces = parsedLog.traces.map((trace) => {
-    const sortedEvents = [...trace.events].sort(
-      (a, b) => a.timestamp.getTime() - b.timestamp.getTime()
-    );
-    return {
-      ...trace,
-      events: sortedEvents,
-    };
-  });
+  // Sort events chronologically per trace in-place only when out of order to avoid duplicating 250k+ trace arrays
+  const sortedTraces = parsedLog.traces;
+  for (let t = 0; t < sortedTraces.length; t++) {
+    const evs = sortedTraces[t].events;
+    let ordered = true;
+    for (let i = 1; i < evs.length; i++) {
+      if (evs[i].timestamp.getTime() < evs[i - 1].timestamp.getTime()) {
+        ordered = false;
+        break;
+      }
+    }
+    if (!ordered) {
+      evs.sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
+    }
+  }
 
   // calculate statistics in memory
   const statsMap = new Map<string, ActivityStats>();
@@ -48,7 +54,8 @@ export async function calculateAndStoreActivityProfiles(
           name: activityName,
           frequency: 0,
           durations: [],
-          resources: [],
+          resourceFreq: new Map(),
+          totalResourceEvents: 0,
           cases: new Set(),
           predecessors: new Map(),
           successors: new Map(),
@@ -60,7 +67,8 @@ export async function calculateAndStoreActivityProfiles(
       stats.cases.add(trace.caseId);
 
       if (event.resource) {
-        stats.resources.push(event.resource);
+        stats.resourceFreq.set(event.resource, (stats.resourceFreq.get(event.resource) || 0) + 1);
+        stats.totalResourceEvents += 1;
       }
 
       // elapsed duration from predecessor event in trace
@@ -113,8 +121,8 @@ export async function calculateAndStoreActivityProfiles(
       }
       durationVariance = sumSq / durations.length;
 
-      // calculate median duration safely
-      const sorted = [...durations].sort((a, b) => a - b);
+      // calculate median duration safely using compact Float64Array
+      const sorted = Float64Array.from(durations).sort();
       const mid = Math.floor(sorted.length / 2);
       medianDuration = sorted.length % 2 !== 0
         ? sorted[mid]
@@ -122,15 +130,11 @@ export async function calculateAndStoreActivityProfiles(
     }
 
     // resources and Resource Entropy
-    const uniqueResources = Array.from(new Set(stats.resources));
-    const resourceFreq = new Map<string, number>();
-    stats.resources.forEach((r) => {
-      resourceFreq.set(r, (resourceFreq.get(r) || 0) + 1);
-    });
-    const totalResourceEvents = stats.resources.length;
+    const uniqueResources = Array.from(stats.resourceFreq.keys());
+    const totalResourceEvents = stats.totalResourceEvents;
     let resourceEntropy = 0;
     if (totalResourceEvents > 0) {
-      for (const count of resourceFreq.values()) {
+      for (const count of stats.resourceFreq.values()) {
         const p = count / totalResourceEvents;
         resourceEntropy -= p * Math.log2(p);
       }
